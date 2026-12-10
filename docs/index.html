@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VRKO 3D Engine</title>
+<meta name="description" content="VRKO 3D Engine tanıtım sitesi. C# ve OpenGL ile yazılmış, Python betikleme, fizik, gölge, ses ve Unity'e aktarma içeren açık kaynak 3D oyun motoru editörü. Koyu mor ve camgöbeği temalı, Türkçe bir ürün sayfası. Unity benzeri editör olarak da aranabilir.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Düzen: tek sütun, ortada editör maketi; bölümler koyu zeminde mor/camgöbeği vurgu. */
+:root{
+  --bg:#f6f4fb; --panel:#ffffff; --panel2:#efebf8; --fg:#1b1530; --muted:#645d7e;
+  --violet:#6b35e8; --cyan:#0a8fa3; --line:#d9d2ec; --code:#1b1530; --codefg:#e9e4fb;
+  --display:'Sora',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f0c1c; --panel:#171329; --panel2:#1e1836; --fg:#ece8fa; --muted:#a39bc2;
+  --violet:#8a52ff; --cyan:#3fd9ee; --line:#31294f; --code:#0a0814; --codefg:#e9e4fb; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f0c1c; --panel:#171329; --panel2:#1e1836; --fg:#ece8fa; --muted:#a39bc2;
+  --violet:#8a52ff; --cyan:#3fd9ee; --line:#31294f; --code:#0a0814; --codefg:#e9e4fb; color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1080px;margin:0 auto}
+a{color:inherit}
+nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:20px;flex-wrap:wrap}
+.logo{font:800 20px var(--display);letter-spacing:.04em;text-decoration:none}
+.logo b{color:var(--cyan)} .logo i{font-style:normal;color:var(--violet)}
+nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0;font-size:15px;color:var(--muted);flex-wrap:wrap}
+nav ul a{text-decoration:none} nav ul a:hover{color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:10px;text-decoration:none;font:600 15px var(--body);
+  border:1px solid var(--line);background:var(--panel2);color:var(--fg);transition:transform .15s,border-color .15s}
+.btn:hover{transform:translateY(-2px);border-color:var(--cyan)}
+.btn.main{background:linear-gradient(180deg,var(--violet),color-mix(in srgb,var(--violet) 70%,#000));color:#fff;border-color:var(--cyan)}
+.hero{padding-block:56px 40px;display:grid;gap:40px}
+.tag{font:500 13px var(--mono);color:var(--cyan);letter-spacing:.08em;text-transform:uppercase}
+h1{font:800 clamp(2.4rem,6vw,4.4rem)/1.04 var(--display);margin:12px 0 18px;letter-spacing:-.02em;text-wrap:balance}
+h1 em{font-style:normal;color:var(--violet)}
+.lead{max-width:60ch;color:var(--muted);font-size:1.12rem;margin:0 0 28px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+
+/* editör maketi */
+.shot{border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden;box-shadow:0 30px 80px -30px color-mix(in srgb,var(--violet) 55%,transparent)}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel2);flex-wrap:wrap}
+.chip{padding:5px 12px;border-radius:7px;border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.chip.on{background:var(--violet);color:#fff;border-color:var(--cyan)}
+.play{width:30px;height:24px;border-radius:7px;border:1px solid var(--line);display:grid;place-items:center}
+.play s{display:block;border-left:9px solid var(--cyan);border-block:6px solid transparent;margin-left:2px}
+.body3{display:grid;grid-template-columns:150px 1fr 190px;min-height:290px}
+.side{padding:12px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:7px;border-right:1px solid var(--line)}
+.side.r{border-right:0;border-left:1px solid var(--line)}
+.side h6{margin:0 0 4px;font:600 11px var(--mono);color:var(--cyan);letter-spacing:.1em;text-transform:uppercase}
+.row{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px}
+.row.sel{background:color-mix(in srgb,var(--violet) 28%,transparent);color:var(--fg)}
+.dot{width:9px;height:9px;border-radius:50%}
+.field{display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-family:var(--mono);font-size:11px}
+.view{position:relative;background:radial-gradient(ellipse at 50% 120%,color-mix(in srgb,var(--violet) 35%,transparent),transparent 60%),var(--code);overflow:hidden;min-height:260px}
+.view svg{position:absolute;inset:0;width:100%;height:100%}
+@media(max-width:760px){.body3{grid-template-columns:1fr}.side{display:none}}
+
+section{padding-block:56px}
+h2{font:700 clamp(1.6rem,3.4vw,2.4rem)/1.15 var(--display);margin:0 0 10px;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--muted);max-width:60ch;margin:0 0 32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;min-width:0}
+.card h3{font:700 1.05rem var(--display);margin:0 0 6px}
+.card p{margin:0;color:var(--muted);font-size:.95rem}
+.card .k{font:500 12px var(--mono);color:var(--cyan);margin-bottom:10px;display:block}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}
+@media(max-width:820px){.split{grid-template-columns:1fr}}
+pre{margin:0;background:var(--code);color:var(--codefg);border:1px solid var(--line);border-radius:12px;padding:18px;overflow-x:auto;font:400 13px/1.7 var(--mono)}
+pre .c{color:#7d73a8} pre .k{color:#8a9bff} pre .s{color:#3fd9ee}
+.kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 7px;font:500 12px var(--mono);background:var(--panel2)}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+td,th{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font:600 12px var(--mono);color:var(--cyan);letter-spacing:.08em;text-transform:uppercase}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.note{border-left:3px solid var(--violet);padding:4px 16px;color:var(--muted);margin-top:18px}
+.final{text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:48px 20px}
+.final .cta{justify-content:center}
+footer{padding-block:36px;color:var(--muted);font-size:14px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+<nav>
+  <a class="logo" href="#"><b>VRKO</b> <i>3D ENGINE</i></a>
+  <ul><li><a href="#ozellikler">Özellikler</a></li><li><a href="#python">Python</a></li><li><a href="#aktar">Dışa aktarma</a></li><li><a href="#kisayol">Kısayollar</a></li><li><a href="#baslangic">Başlangıç</a></li></ul>
+</nav>
+
+<header class="hero">
+  <div>
+    <span class="tag">C# · OpenGL 3.3 · Python</span>
+    <h1>Kendi 3D oyununu <em>dakikalar</em> içinde kur.</h1>
+    <p class="lead">VRKO, nesneleri sahneye koyup Python ile canlandırdığın hafif bir 3D oyun motoru editörü. Fizik, gölge, ses ve model yükleme hazır. Bitince oyunu tek başına çalışan program olarak dışa aktar ya da Unity'ye taşı.</p>
+    <div class="cta">
+      <a class="btn main" href="https://github.com/enro666/VRKO-3D-Engine">GitHub'dan indir</a>
+      <a class="btn" href="#baslangic">Nasıl çalışır</a>
+    </div>
+  </div>
+
+  <div class="shot" role="img" aria-label="VRKO editörünün örnek görünümü: solda sahne listesi, ortada 3D görünüm, sağda özellikler paneli">
+    <div class="bar">
+      <span class="play"><s></s></span>
+      <span class="chip on">Taşı</span><span class="chip">Döndür</span><span class="chip">Boyut</span>
+      <span class="chip">Izgara yakalama</span><span class="chip">Hız 1.0x</span>
+    </div>
+    <div class="body3">
+      <div class="side"><h6>Sahne</h6>
+        <div class="row"><i class="dot" style="background:#7d7d8a"></i>Zemin Platformu</div>
+        <div class="row sel"><i class="dot" style="background:#3fd9ee"></i>Oyuncu</div>
+        <div class="row"><i class="dot" style="background:#ff7a59"></i>Küre</div>
+        <div class="row"><i class="dot" style="background:#8a52ff"></i>Piramit</div>
+      </div>
+      <div class="view">
+        <svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <g stroke="#8a52ff" stroke-opacity=".28" fill="none">
+            <path d="M0 200 L400 200 M0 225 L400 225 M0 255 L400 255"/>
+            <path d="M200 170 L-60 260 M200 170 L60 260 M200 170 L200 260 M200 170 L340 260 M200 170 L460 260"/>
+          </g>
+          <ellipse cx="215" cy="205" rx="48" ry="10" fill="#000" opacity=".35"/>
+          <path d="M170 120 L230 100 L260 135 L200 160Z" fill="#3fd9ee"/>
+          <path d="M170 120 L200 160 L200 205 L170 170Z" fill="#1fa9bd"/>
+          <path d="M200 160 L260 135 L260 180 L200 205Z" fill="#168a9c"/>
+          <path d="M200 160 V205 M170 120 L230 100 L260 135" stroke="#fff" stroke-opacity=".5" fill="none"/>
+          <path d="M200 100 V40 M200 100 L255 100 M200 100 L170 125" stroke="#ff4d6d" stroke-width="3" fill="none"/>
+          <circle cx="310" cy="190" r="22" fill="#ff7a59"/><circle cx="303" cy="183" r="7" fill="#fff" opacity=".3"/>
+        </svg>
+      </div>
+      <div class="side r"><h6>Özellikler</h6>
+        <div class="field"><span>Konum</span><span>0 · 1.5 · 0</span></div>
+        <div class="field"><span>Kütle</span><span>2.5</span></div>
+        <div class="field"><span>Tetikleyici</span><span>kapalı</span></div>
+        <div class="field"><span>Python</span><span>on_update</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="ozellikler">
+  <h2>İhtiyacın olan her şey tek pencerede</h2>
+  <p class="sub">Motor, küçük oyunlar ve prototipler için gereken parçaları hazır getirir.</p>
+  <div class="grid">
+    <div class="card"><span class="k">EDİTÖR</span><h3>Gizmo ile düzenleme</h3><p>Taşı, döndür, boyutlandır. Geri al / yinele, kopyala, sil ve ızgara yakalama dahil.</p></div>
+    <div class="card"><span class="k">FİZİK</span><h3>Çarpışma ve yerçekimi</h3><p>Kütle, sekme ve sürtünme. Döndürülmüş nesnelerde de doğru çarpışma ve seçim.</p></div>
+    <div class="card"><span class="k">PYTHON</span><h3>Canlı betikleme</h3><p>Her nesneye kendi Python kodu. Klavye girişi, <code>print</code> konsolu ve <code>on_collision</code> olayı.</p></div>
+    <div class="card"><span class="k">GÖRÜNTÜ</span><h3>Gölgeler ve ışık</h3><p>Yumuşak gölgeler, ışık rengi ve konumu, arka plan, görüş açısı ayarları.</p></div>
+    <div class="card"><span class="k">MODEL</span><h3>OBJ, GLB, GLTF</h3><p>3D modellerini sürükleyip sahneye ekle. Görselleri nesnelere kapla.</p></div>
+    <div class="card"><span class="k">SES</span><h3>WAV desteği</h3><p>Nesneye ses bağla, döngü ve ses seviyesi ayarla, Play'de otomatik başlat.</p></div>
+    <div class="card"><span class="k">HİYERARŞİ</span><h3>Üst ve alt nesneler</h3><p>Nesneleri birbirine bağla. Alt nesneler üstünü izler.</p></div>
+    <div class="card"><span class="k">ZAMAN</span><h3>Duraklat ve tek adım</h3><p>Play'i dondur, kare kare ilerle, zamanı 0.1x ile 3x arasında değiştir.</p></div>
+  </div>
+</section>
+
+<section id="python">
+  <div class="split">
+    <div>
+      <h2>Mantığı Python ile yaz</h2>
+      <p class="sub">Bir nesneyi seç, kodunu yaz. Yazdıkların otomatik kaydedilir. Play'e bastığın an çalışır.</p>
+      <p>Hazır örnekler: döndürme, yüzme ve WASD ile hareket. Hatalar konsol panelinde görünür.</p>
+    </div>
+<pre><span class="k">import</span> System.Numerics
+
+<span class="k">def</span> on_update(obj, dt):
+    hiz = <span class="s">6.0</span>
+    x = input.Axis(<span class="s">"A"</span>, <span class="s">"D"</span>)
+    p = obj.Position
+    obj.Position = System.Numerics.Vector3(
+        p.X + x * hiz * dt, p.Y, p.Z)
+
+<span class="k">def</span> on_collision(obj, other):
+    print(<span class="s">"Çarptı:"</span>, other.Name)
+    audio.Play(obj)</pre>
+  </div>
+</section>
+
+<section id="aktar">
+  <h2>Bitir, paketle, paylaş</h2>
+  <p class="sub">Aynı proje üç yerde çalışır.</p>
+  <div class="grid">
+    <div class="card"><span class="k">1</span><h3>Editör</h3><p>Sahneyi kur, Play ile dene, Stop ile eski haline dön.</p></div>
+    <div class="card"><span class="k">2</span><h3>Tek başına program</h3><p>"Oyunu dışa aktar" ile editörsüz çalışan bir klasör oluşur. Esc kapatır, F11 tam ekran yapar.</p></div>
+    <div class="card"><span class="k">3</span><h3>Unity</h3><p>"Unity'e aktar" ile Unity projesine eklenecek bir paket oluşur. Sahne, collider ve materyaller otomatik kurulur.</p></div>
+  </div>
+  <p class="note">Unity aktarımı henüz Unity içinde yeterince denenmedi. Sorun görürsen GitHub'da bildir.</p>
+</section>
+
+<section id="kisayol">
+  <h2>Kısayollar</h2>
+  <p class="sub">Elin farede, ama klavye daha hızlı.</p>
+  <div class="tw"><table>
+    <tr><th>Tuş</th><th>İş</th></tr>
+    <tr><td><span class="kbd">Q</span> <span class="kbd">W</span> <span class="kbd">E</span> <span class="kbd">R</span></td><td>Tümü, taşı, döndür, boyut aracı</td></tr>
+    <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Z</span> / <span class="kbd">Y</span></td><td>Geri al / yinele</td></tr>
+    <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">D</span> · <span class="kbd">Delete</span></td><td>Çoğalt · sil</td></tr>
+    <tr><td><span class="kbd">Space</span> · <span class="kbd">Esc</span></td><td>Play / Stop</td></tr>
+    <tr><td><span class="kbd">F</span></td><td>Seçili nesneye odaklan</td></tr>
+    <tr><td>Sağ tık + <span class="kbd">WASD</span> <span class="kbd">QE</span></td><td>Uçan kamera, Shift ile hızlı</td></tr>
+  </table></div>
+</section>
+
+<section id="baslangic">
+  <h2>Üç adımda başla</h2>
+  <p class="sub">.NET 10 SDK yüklü bir Windows veya Linux bilgisayar yeterli.</p>
+<pre><span class="c"># 1. Kodu al</span>
+git clone https://github.com/enro666/VRKO-3D-Engine.git
+cd VRKO-3D-Engine
+
+<span class="c"># 2. Çalıştır</span>
+dotnet run
+
+<span class="c"># 3. Windows ve Linux paketi üret (yayin klasörüne)</span>
+derle.bat</pre>
+</section>
+
+<section>
+  <div class="final">
+    <h2>Motor açık kaynak. Fikrini sahneye koy.</h2>
+    <p class="sub" style="margin-inline:auto">Hata bildir, özellik iste ya da kodu geliştir.</p>
+    <div class="cta">
+      <a class="btn main" href="https://github.com/enro666/VRKO-3D-Engine">GitHub deposu</a>
+      <a class="btn" href="https://github.com/enro666/VRKO-3D-Engine/issues">Hata bildir</a>
+    </div>
+  </div>
+</section>
+
+<footer><span>© VRKO 3D Engine</span><span>Yapan: enro666</span></footer>
+</div>
+
+</body>
+</html>
