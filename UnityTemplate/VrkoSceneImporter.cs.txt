@@ -1,0 +1,408 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+#if UNITY_6000_0_OR_NEWER
+using PhysMat = UnityEngine.PhysicsMaterial;
+using PhysCombine = UnityEngine.PhysicsMaterialCombine;
+#else
+using PhysMat = UnityEngine.PhysicMaterial;
+using PhysCombine = UnityEngine.PhysicMaterialCombine;
+#endif
+
+namespace VRKO
+{
+    // VRKO 3D Engine projesini (project.vrko) acik Unity sahnesine ekler.
+    // Menu: VRKO > Sahneyi Ice Aktar
+    public static class VrkoSceneImporter
+    {
+        [Serializable] public class CameraData { public float Yaw; public float Pitch; public float Distance; public float[] Target; }
+        [Serializable] public class SettingsData { public float Fov = 60f; public float[] LightPosition; public float[] LightColor; public float[] Background; }
+        [Serializable]
+        public class ObjectData
+        {
+            public string Id; public string ParentId; public string Name; public string Shape; public string Model; public string Texture;
+            public float TextureTiling = 1f;
+            public float[] Position; public float[] Rotation; public float[] Scale; public float[] Color;
+            public bool UseGravity; public bool IsStatic; public bool IsTrigger;
+            public float Mass = 1f; public float Restitution; public float Friction;
+            public string PythonScript;
+            public string Sound; public float SoundVolume = 1f; public bool SoundLoop; public bool SoundAutoPlay;
+        }
+        [Serializable] public class ProjectData { public string WorldMode; public CameraData Camera; public SettingsData Settings; public List<ObjectData> Objects; }
+
+        [MenuItem("VRKO/Sahneyi Ice Aktar (project.vrko)")]
+        public static void ImportMenu()
+        {
+            string file = EditorUtility.OpenFilePanel("project.vrko dosyasini secin", Application.dataPath, "vrko");
+            if (string.IsNullOrEmpty(file)) return;
+            try
+            {
+                Import(file);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("VRKO ice aktarma hatasi: " + ex);
+                EditorUtility.DisplayDialog("VRKO", ex.Message, "Tamam");
+            }
+        }
+
+        static void Import(string file)
+        {
+            string dir = Path.GetDirectoryName(file).Replace('\\', '/');
+            string dataPath = Application.dataPath.Replace('\\', '/');
+            if (!dir.StartsWith(dataPath, StringComparison.OrdinalIgnoreCase))
+                throw new Exception("project.vrko dosyasi Unity projesinin Assets klasoru icinde olmali.");
+            string unityDir = "Assets" + dir.Substring(dataPath.Length);
+
+            AssetDatabase.Refresh();
+            var data = JsonUtility.FromJson<ProjectData>(File.ReadAllText(file));
+            if (data == null || data.Objects == null) throw new Exception("Proje dosyasi okunamadi.");
+
+            string generated = unityDir + "/Generated";
+            if (!AssetDatabase.IsValidFolder(generated)) AssetDatabase.CreateFolder(unityDir, "Generated");
+
+            var root = new GameObject(Path.GetFileName(dir));
+            Undo.RegisterCreatedObjectUndo(root, "VRKO import");
+
+            var meshes = new Dictionary<string, Mesh>();
+            var byId = new Dictionary<string, GameObject>();
+            var parents = new List<KeyValuePair<GameObject, string>>();
+
+            foreach (var d in data.Objects)
+            {
+                var go = Build(d, unityDir, generated, meshes);
+                go.transform.SetParent(root.transform, true);
+                if (!string.IsNullOrEmpty(d.Id)) byId[d.Id] = go;
+                if (!string.IsNullOrEmpty(d.ParentId)) parents.Add(new KeyValuePair<GameObject, string>(go, d.ParentId));
+                if (data.WorldMode == "InfiniteVoid" && d.Name == "Zemin Platformu") go.SetActive(false);
+            }
+
+            foreach (var pair in parents)
+            {
+                GameObject parent;
+                if (byId.TryGetValue(pair.Value, out parent) && parent != pair.Key)
+                    pair.Key.transform.SetParent(parent.transform, true);
+            }
+
+            BuildWorld(data, root.transform);
+            BuildLightAndCamera(data, root.transform);
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(root.scene);
+            Selection.activeGameObject = root;
+            Debug.Log("VRKO: " + data.Objects.Count + " nesne ice aktarildi. Python betikleri 'VrkoScriptNote' bileseninde referans olarak durur.");
+        }
+
+        static GameObject Build(ObjectData d, string unityDir, string generated, Dictionary<string, Mesh> meshes)
+        {
+            string name = string.IsNullOrEmpty(d.Name) ? "Object" : d.Name;
+            var go = new GameObject(name);
+            go.transform.position = ToUnity(V3(d.Position, Vector3.zero));
+            go.transform.rotation = RotationOf(V3(d.Rotation, Vector3.zero));
+            go.transform.localScale = V3(d.Scale, Vector3.one);
+
+            GameObject visual;
+            bool customModel = false;
+            switch (d.Shape)
+            {
+                case "Sphere": visual = GameObject.CreatePrimitive(PrimitiveType.Sphere); break;
+                case "Cylinder": visual = GameObject.CreatePrimitive(PrimitiveType.Cylinder); break;
+                case "Pyramid": visual = MeshObject("Pyramid", GetMesh(meshes, "Pyramid", generated, MakePyramid)); break;
+                case "Cone": visual = MeshObject("Cone", GetMesh(meshes, "Cone", generated, MakeCone)); break;
+                case "CustomObjModel": visual = LoadModel(d, unityDir, out customModel); break;
+                default: visual = GameObject.CreatePrimitive(PrimitiveType.Cube); break;
+            }
+
+            foreach (var c in visual.GetComponentsInChildren<Collider>()) UnityEngine.Object.DestroyImmediate(c);
+            visual.transform.SetParent(go.transform, false);
+            // Unity silindiri 2 birim yuksek, VRKO'dakiler 1 birim.
+            if (d.Shape == "Cylinder") visual.transform.localScale = new Vector3(1f, 0.5f, 1f);
+
+            if (!customModel || !string.IsNullOrEmpty(d.Texture)) ApplyMaterial(d, name, visual, unityDir, generated);
+
+            var box = go.AddComponent<BoxCollider>();
+            box.size = Vector3.one;
+            box.isTrigger = d.IsTrigger;
+            box.sharedMaterial = MakePhysics(d, name, generated);
+
+            // Alt nesneler ve sabit nesneler fiziksel cisim olmaz (VRKO'daki gibi).
+            if (!d.IsStatic && string.IsNullOrEmpty(d.ParentId))
+            {
+                var body = go.AddComponent<Rigidbody>();
+                body.mass = Mathf.Max(0.01f, d.Mass);
+                body.useGravity = d.UseGravity;
+                body.constraints = RigidbodyConstraints.FreezeRotation;
+            }
+
+            if (!string.IsNullOrEmpty(d.Sound))
+            {
+                var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(unityDir + "/" + d.Sound);
+                if (clip != null)
+                {
+                    var source = go.AddComponent<AudioSource>();
+                    source.clip = clip;
+                    source.loop = d.SoundLoop;
+                    source.volume = Mathf.Clamp01(d.SoundVolume);
+                    source.playOnAwake = d.SoundAutoPlay;
+                    source.spatialBlend = 0f;
+                }
+                else Debug.LogWarning("VRKO: ses dosyasi bulunamadi: " + d.Sound);
+            }
+
+            if (!string.IsNullOrWhiteSpace(d.PythonScript))
+                go.AddComponent<VrkoScriptNote>().pythonSource = d.PythonScript;
+
+            return go;
+        }
+
+        static GameObject LoadModel(ObjectData d, string unityDir, out bool loaded)
+        {
+            var asset = string.IsNullOrEmpty(d.Model) ? null : AssetDatabase.LoadAssetAtPath<GameObject>(unityDir + "/" + d.Model);
+            if (asset == null)
+            {
+                Debug.LogWarning("VRKO: model yuklenemedi, kup konuldu: " + d.Model + " (.glb/.gltf icin Unity'de glTFast paketi gerekir)");
+                loaded = false;
+                return GameObject.CreatePrimitive(PrimitiveType.Cube);
+            }
+
+            var holder = new GameObject("Model");
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            instance.transform.SetParent(holder.transform, false);
+
+            // VRKO modelleri ortalar ve en uzun kenari 1 olacak sekilde olcekler.
+            var renderers = holder.GetComponentsInChildren<Renderer>();
+            if (renderers.Length > 0)
+            {
+                Bounds bounds = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
+                float maxDim = Mathf.Max(0.0001f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z)));
+                instance.transform.localScale = Vector3.one / maxDim;
+                instance.transform.localPosition = -bounds.center / maxDim;
+            }
+
+            // Unity .obj iceri alirken X'i, VRKO Z'yi cevirir; fark Y ekseninde 180 derecedir.
+            if (d.Model.EndsWith(".obj", StringComparison.OrdinalIgnoreCase))
+                holder.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            loaded = true;
+            return holder;
+        }
+
+        static void ApplyMaterial(ObjectData d, string name, GameObject visual, string unityDir, string generated)
+        {
+            var material = new Material(DefaultShader());
+            material.name = name + "_material";
+            material.color = ColorOf(d.Color, Color.white);
+
+            if (!string.IsNullOrEmpty(d.Texture))
+            {
+                var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(unityDir + "/" + d.Texture);
+                if (texture != null)
+                {
+                    material.mainTexture = texture;
+                    material.mainTextureScale = new Vector2(d.TextureTiling, d.TextureTiling);
+                }
+                else Debug.LogWarning("VRKO: gorsel bulunamadi: " + d.Texture);
+            }
+
+            AssetDatabase.CreateAsset(material, AssetDatabase.GenerateUniqueAssetPath(generated + "/" + SafeName(name) + ".mat"));
+            foreach (var renderer in visual.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
+        }
+
+        static PhysMat MakePhysics(ObjectData d, string name, string generated)
+        {
+            var material = new PhysMat(name + "_physics");
+            material.bounciness = Mathf.Clamp01(d.Restitution);
+            material.dynamicFriction = Mathf.Clamp01(d.Friction);
+            material.staticFriction = Mathf.Clamp01(d.Friction);
+            material.bounceCombine = PhysCombine.Maximum;
+            AssetDatabase.CreateAsset(material, AssetDatabase.GenerateUniqueAssetPath(generated + "/" + SafeName(name) + "_physics.asset"));
+            return material;
+        }
+
+        static Shader DefaultShader()
+        {
+            var pipeline = GraphicsSettings.currentRenderPipeline;
+            if (pipeline != null && pipeline.defaultMaterial != null) return pipeline.defaultMaterial.shader;
+            return Shader.Find("Standard");
+        }
+
+        static void BuildWorld(ProjectData data, Transform root)
+        {
+            if (data.WorldMode == "InfiniteVoid") return;
+            AddBlock(root, "VRKO Ground", new Vector3(0f, -2.5f, 0f), new Vector3(2000f, 1f, 2000f));
+            if (data.WorldMode != "BoundedArena") return;
+
+            AddBlock(root, "VRKO Wall +X", new Vector3(10.5f, 5f, 0f), new Vector3(1f, 40f, 22f));
+            AddBlock(root, "VRKO Wall -X", new Vector3(-10.5f, 5f, 0f), new Vector3(1f, 40f, 22f));
+            AddBlock(root, "VRKO Wall +Z", new Vector3(0f, 5f, 10.5f), new Vector3(22f, 40f, 1f));
+            AddBlock(root, "VRKO Wall -Z", new Vector3(0f, 5f, -10.5f), new Vector3(22f, 40f, 1f));
+            AddBlock(root, "VRKO Ceiling", new Vector3(0f, 15.5f, 0f), new Vector3(22f, 1f, 22f));
+        }
+
+        static void AddBlock(Transform root, string name, Vector3 position, Vector3 size)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(root, false);
+            go.transform.position = position;
+            go.AddComponent<BoxCollider>().size = size;
+        }
+
+        static void BuildLightAndCamera(ProjectData data, Transform root)
+        {
+            var settings = data.Settings ?? new SettingsData();
+
+            var lightObject = new GameObject("VRKO Light");
+            lightObject.transform.SetParent(root, false);
+            lightObject.transform.position = ToUnity(V3(settings.LightPosition, new Vector3(6f, 12f, 8f)));
+            var light = lightObject.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.range = 200f;
+            light.intensity = 2f;
+            light.shadows = LightShadows.Soft;
+            light.color = ColorOf(settings.LightColor, Color.white);
+
+            var cameraData = data.Camera;
+            Vector3 target = cameraData != null ? V3(cameraData.Target, Vector3.zero) : Vector3.zero;
+            float yaw = cameraData != null ? cameraData.Yaw : -90f;
+            float pitch = cameraData != null ? cameraData.Pitch : -22f;
+            float distance = cameraData != null && cameraData.Distance > 0f ? cameraData.Distance : 12f;
+            float yawRad = yaw * Mathf.Deg2Rad, pitchRad = pitch * Mathf.Deg2Rad;
+            Vector3 position = target + new Vector3(
+                distance * Mathf.Cos(pitchRad) * Mathf.Cos(yawRad),
+                -distance * Mathf.Sin(pitchRad),
+                distance * Mathf.Cos(pitchRad) * Mathf.Sin(yawRad));
+
+            var cameraObject = new GameObject("VRKO Camera");
+            cameraObject.transform.SetParent(root, false);
+            cameraObject.transform.position = ToUnity(position);
+            cameraObject.transform.LookAt(ToUnity(target));
+            var camera = cameraObject.AddComponent<Camera>();
+            camera.fieldOfView = settings.Fov > 1f ? settings.Fov : 60f;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = ColorOf(settings.Background, new Color(0.055f, 0.055f, 0.075f));
+
+            if (Camera.main != null)
+            {
+                camera.enabled = false;
+                Debug.Log("VRKO: sahnede zaten bir ana kamera var; 'VRKO Camera' kapali eklendi.");
+            }
+            else
+            {
+                cameraObject.tag = "MainCamera";
+                cameraObject.AddComponent<AudioListener>();
+            }
+        }
+
+        // ---------- yardimcilar ----------
+
+        static GameObject MeshObject(string name, Mesh mesh)
+        {
+            var go = new GameObject(name);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>();
+            return go;
+        }
+
+        static Mesh GetMesh(Dictionary<string, Mesh> cache, string key, string generated, Func<Mesh> make)
+        {
+            Mesh mesh;
+            if (cache.TryGetValue(key, out mesh)) return mesh;
+            mesh = make();
+            mesh.name = "VRKO_" + key;
+            AssetDatabase.CreateAsset(mesh, AssetDatabase.GenerateUniqueAssetPath(generated + "/VRKO_" + key + ".asset"));
+            cache[key] = mesh;
+            return mesh;
+        }
+
+        // Ucgeni dista kalan yuze cevirir (Unity: saat yonu on yuzdur) ve kendi kosegine koyar.
+        static void Tri(List<Vector3> v, List<int> t, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 normal = Vector3.Cross(b - a, c - a);
+            Vector3 centroid = (a + b + c) / 3f;
+            if (Vector3.Dot(normal, centroid) < 0f) { Vector3 tmp = b; b = c; c = tmp; }
+            int i = v.Count;
+            v.Add(a); v.Add(b); v.Add(c);
+            t.Add(i); t.Add(i + 1); t.Add(i + 2);
+        }
+
+        static Mesh Finish(List<Vector3> v, List<int> t)
+        {
+            var mesh = new Mesh();
+            mesh.SetVertices(v);
+            mesh.SetTriangles(t, 0);
+            var uv = new List<Vector2>();
+            foreach (var p in v) uv.Add(new Vector2(p.x + 0.5f, p.y + 0.5f));
+            mesh.SetUVs(0, uv);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        static Mesh MakePyramid()
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            Vector3 apex = new Vector3(0f, 0.5f, 0f);
+            Vector3 b0 = new Vector3(-0.5f, -0.5f, -0.5f), b1 = new Vector3(0.5f, -0.5f, -0.5f);
+            Vector3 b2 = new Vector3(0.5f, -0.5f, 0.5f), b3 = new Vector3(-0.5f, -0.5f, 0.5f);
+            Tri(v, t, b0, b1, b2); Tri(v, t, b0, b2, b3);
+            Tri(v, t, b0, b1, apex); Tri(v, t, b1, b2, apex); Tri(v, t, b2, b3, apex); Tri(v, t, b3, b0, apex);
+            return Finish(v, t);
+        }
+
+        static Mesh MakeCone()
+        {
+            var v = new List<Vector3>(); var t = new List<int>();
+            const int segments = 24;
+            Vector3 apex = new Vector3(0f, 0.5f, 0f), center = new Vector3(0f, -0.5f, 0f);
+            for (int i = 0; i < segments; i++)
+            {
+                float a1 = i / (float)segments * Mathf.PI * 2f, a2 = (i + 1) / (float)segments * Mathf.PI * 2f;
+                Vector3 p1 = new Vector3(Mathf.Cos(a1) * 0.5f, -0.5f, Mathf.Sin(a1) * 0.5f);
+                Vector3 p2 = new Vector3(Mathf.Cos(a2) * 0.5f, -0.5f, Mathf.Sin(a2) * 0.5f);
+                Tri(v, t, p1, p2, apex);
+                Tri(v, t, center, p1, p2);
+            }
+            return Finish(v, t);
+        }
+
+        // VRKO sag el koordinatidir; Unity sol el. Z ekseni cevrilir.
+        static Vector3 ToUnity(Vector3 p) { return new Vector3(p.x, p.y, -p.z); }
+
+        static Quaternion AxisQuat(Vector3 axis, float degrees)
+        {
+            float half = degrees * Mathf.Deg2Rad * 0.5f;
+            float s = Mathf.Sin(half);
+            return new Quaternion(axis.x * s, axis.y * s, axis.z * s, Mathf.Cos(half));
+        }
+
+        // VRKO once X, sonra Y, sonra Z ekseninde (sag el kurali) dondurur.
+        static Quaternion RotationOf(Vector3 degrees)
+        {
+            Quaternion q = AxisQuat(Vector3.forward, degrees.z) * AxisQuat(Vector3.up, degrees.y) * AxisQuat(Vector3.right, degrees.x);
+            return new Quaternion(-q.x, -q.y, q.z, q.w);
+        }
+
+        static Vector3 V3(float[] a, Vector3 fallback)
+        {
+            return a != null && a.Length == 3 ? new Vector3(a[0], a[1], a[2]) : fallback;
+        }
+
+        static Color ColorOf(float[] a, Color fallback)
+        {
+            return a != null && a.Length == 3 ? new Color(a[0], a[1], a[2], 1f) : fallback;
+        }
+
+        static string SafeName(string s)
+        {
+            var chars = s.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+                if (!char.IsLetterOrDigit(chars[i]) && chars[i] != '_' && chars[i] != '-') chars[i] = '_';
+            return new string(chars);
+        }
+    }
+}

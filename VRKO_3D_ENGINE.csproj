@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>VRKO_3D_ENGINE</RootNamespace>
+    <AssemblyName>VRKO_3D_ENGINE</AssemblyName>
+  </PropertyGroup>
+
+  <!-- "dotnet publish -r ..." tek dosyalik, .NET kurulumu istemeyen cikti uretir -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <!-- Eski WinForms surumunden klasorde kalmis olabilecek dosyalar derlenmez -->
+  <ItemGroup>
+    <Compile Remove="EditorForm.cs;EditorForm.Designer.cs;Form1.cs;Form1.Designer.cs" />
+    <EmbeddedResource Remove="EditorForm.resx;Form1.resx" />
+  </ItemGroup>
+
+  <!-- Unity'e aktarma sablonlari programin icine gomulur -->
+  <ItemGroup>
+    <EmbeddedResource Include="UnityTemplate\*.txt" LogicalName="UnityTemplate/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.OpenGL" Version="2.21.0" />
+    <PackageReference Include="Silk.NET.Windowing" Version="2.21.0" />
+    <PackageReference Include="Silk.NET.Input" Version="2.21.0" />
+    <PackageReference Include="Silk.NET.OpenGL.Extensions.ImGui" Version="2.21.0" />
+    <PackageReference Include="Silk.NET.OpenAL" Version="2.21.0" />
+    <PackageReference Include="Silk.NET.OpenAL.Soft.Native" Version="1.21.1.2" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <PackageReference Include="IronPython" Version="3.4.1" />
+  </ItemGroup>
+
+</Project>

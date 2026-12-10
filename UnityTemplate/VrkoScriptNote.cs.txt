@@ -1,0 +1,10 @@
+using UnityEngine;
+
+namespace VRKO
+{
+    // VRKO'daki Python betigini referans olarak tutar. Unity bu kodu calistirmaz; C# olarak elle tasiyin.
+    public class VrkoScriptNote : MonoBehaviour
+    {
+        [TextArea(5, 30)] public string pythonSource;
+    }
+}
